@@ -510,6 +510,230 @@ def work_needed_for_prod( sect ) :
     return result
 
 
+def production_prediction( sect ) :
+    """ Predicted output for this sector's production this update.
+
+    Returns None for sectors that don't produce anything (bridges,
+    highways, capitals, ...).  Otherwise returns a dict:
+        commodity  -- name of the commodity produced
+        predicted  -- amount that will actually be produced this update
+        ceiling    -- amount that would be produced with unlimited work
+                       and full stock/resource (usually 999)
+        missing    -- None, or a human-readable reason production is
+                       capped below 'ceiling' by something OTHER than
+                       workforce (a depleted/absent resource, or too
+                       little of an input commodity on hand)
+
+    This mirrors the per-designation formulas in work_needed_for_prod(),
+    solved for output instead of work, using the sector's actual
+    available production work (leftover after building efficiency, via
+    eff_work_new()) rather than an idealized unlimited work supply.
+    """
+    des = new_designation( sect )
+
+    commodity   = None
+    ceiling     = 999.0   # output achievable with unlimited work + input
+    rate        = 0.0     # output units per work-ETU, once inputs allow it
+    resource    = None    # (field, label): renewable resource; 0 => never produces
+    stock_short = None    # (field, label, have, need): input commodity too low
+
+    if des == 'm' :
+        commodity = 'iron'
+        mine_cont = value( sect, 'min' )
+        resource = ( 'min', 'iron ore (min)' )
+        rate = mine_cont / 100.0
+
+    elif des == 'g' :
+        commodity = 'dust'
+        resource = ( 'gold', 'gold deposit' )
+        rate = ( 999.0 / 500.0 ) if value( sect, 'gold' ) > 0 else 0.0
+
+    elif des == 'u' :
+        commodity = 'rad'
+        resource = ( 'uran', 'uranium deposit' )
+        rate = ( 999.0 / 500.0 ) if value( sect, 'uran' ) > 0 else 0.0
+
+    elif des == 'o' :
+        commodity = 'oil'
+        resource = ( 'ocontent', 'oil deposit' )
+        rate = ( 999.0 / 1000.0 ) if value( sect, 'ocontent' ) > 0 else 0.0
+
+    elif des == 'j' :
+        commodity = 'lcm'
+        have = value( sect, 'iron' )
+        ceiling_stock = min( 999.0, have )
+        rate = 1.0
+        if ceiling_stock < 999.0 :
+            stock_short = ( 'iron', 'iron', have, 999 - have )
+        ceiling = ceiling_stock
+
+    elif des == 'k' :
+        commodity = 'hcm'
+        have = value( sect, 'iron' )
+        ceiling_stock = min( 999.0, have / 2.0 )
+        rate = 0.5
+        if ceiling_stock < 999.0 :
+            stock_short = ( 'iron', 'iron', have, 2 * 999 - have )
+        ceiling = ceiling_stock
+
+    elif des == '%' :
+        commodity = 'petrol'
+        tech = nation_value( 'tech' )
+        if tech > 20.0 :
+            have = value( sect, 'oil' )
+            ceiling_stock = min( 999.0, have / 10.0 )
+            rate = 0.1
+            if ceiling_stock < 999.0 :
+                stock_short = ( 'oil', 'oil', have, 10 * 999 - have )
+            ceiling = ceiling_stock
+        else :
+            ceiling = 0.0
+            stock_short = ( None, 'tech > 20', tech, 20 - tech )
+
+    elif des == 'b' :
+        commodity = 'bar'
+        have = value( sect, 'dust' )
+        ceiling_stock = min( 999.0, have / 5.0 )
+        rate = 0.2
+        if ceiling_stock < 999.0 :
+            stock_short = ( 'dust', 'dust', have, 5 * 999 - have )
+        ceiling = ceiling_stock
+
+    elif des == 'l' or des == 'p' :
+        commodity = 'edu' if des == 'l' else 'happiness'
+        have = value( sect, 'lcm' )
+        ceiling_stock = min( 999.0, have )
+        rate = 1.0
+        if ceiling_stock < 999.0 :
+            stock_short = ( 'lcm', 'lcm', have, 999 - have )
+        ceiling = ceiling_stock
+
+    elif des == 'i' :
+        commodity = 'shell'
+        tech = nation_value( 'tech' )
+        if tech > 20.0 :
+            hcm = value( sect, 'hcm' )
+            lcm = value( sect, 'lcm' )
+            hcm_max = min( hcm, lcm / 2.0, 999.0 )
+            rate = 1.0 / 3.0
+            ceiling = hcm_max
+            if hcm_max < 999.0 :
+                short_field = 'hcm' if hcm <= lcm / 2.0 else 'lcm'
+                stock_short = ( short_field, 'hcm/lcm', min(hcm, lcm),
+                                 999.0 - hcm_max )
+        else :
+            ceiling = 0.0
+            stock_short = ( None, 'tech > 20', tech, 20 - tech )
+
+    elif des == 'd' :
+        commodity = 'gun'
+        tech = nation_value( 'tech' )
+        if tech > 20.0 :
+            oil_max = value( sect, 'oil' )
+            lcm = value( sect, 'lcm' )
+            hcm = value( sect, 'hcm' )
+            if 5.0 * oil_max > lcm :
+                oil_max = lcm / 5.0
+            if 10.0 * oil_max > hcm :
+                oil_max = hcm / 10.0
+            oil_max = min( oil_max, 999.0 )
+            rate = 1.0 / 16.0
+            ceiling = oil_max
+            if oil_max < 999.0 :
+                stock_short = ( None, 'oil/lcm/hcm', oil_max, 999.0 - oil_max )
+        else :
+            ceiling = 0.0
+            stock_short = ( None, 'tech > 20', tech, 20 - tech )
+
+    elif des == 't' or des == 'r' :
+        commodity = 'tech' if des == 't' else 'research'
+        edu = nation_value( 'edu' )
+        if edu > 5.0 :
+            dust_max = value( sect, 'dust' )
+            oil = value( sect, 'oil' )
+            lcm = value( sect, 'lcm' )
+            if 5.0 * dust_max > oil :
+                dust_max = oil / 5.0
+            if 10.0 * dust_max > lcm :
+                dust_max = lcm / 10.0
+            dust_max = min( dust_max, 999.0 )
+            rate = 1.0 / 16.0
+            ceiling = dust_max
+            if dust_max < 999.0 :
+                stock_short = ( None, 'dust/oil/lcm', dust_max, 999.0 - dust_max )
+        else :
+            ceiling = 0.0
+            stock_short = ( None, 'edu > 5', edu, 5 - edu )
+
+    elif des == 'a' :
+        commodity = 'food'
+        fert = value( sect, 'fert' )
+        resource = ( 'fert', 'fertility' )
+        tech = nation_value( 'tech' )
+        pe = ( tech + 10.0 ) / ( tech + 20.0 )
+        rate = ( 9.0 * fert * pe ) / 100.0
+
+    elif des == 'e' :
+        # Passive per-update enlistment (sect.c's enlist(), called from
+        # produce_sect() when sct_effic >= 60) -- distinct from the
+        # interactive 'enlist' command's different caps. Doesn't fit the
+        # workforce-driven rate/ceiling pattern below, so it's handled
+        # as its own early return.
+        commodity = 'mil'
+        eff = value( sect, 'eff' )
+        if eff < 60 :
+            return { 'commodity': commodity, 'predicted': 0, 'ceiling': 0,
+                     'missing': ( "needs >=60%% efficiency to enlist (have %d%%)"
+                                  % eff ) }
+        civ = value( sect, 'civ' )
+        mil = value( sect, 'mil' )
+        max_mil = civ / 2.0 - mil
+        if max_mil <= 0 :
+            return { 'commodity': commodity, 'predicted': 0, 'ceiling': 0,
+                     'missing': "already at max mil (civ/2) for this sector's population" }
+        etu = version_value( 'UpdateTime' )
+        enlisted = min( etu * ( 10.0 + mil ) * 0.05, max_mil )
+        return { 'commodity': commodity, 'predicted': int( round( enlisted ) ),
+                 'ceiling': int( round( max_mil ) ), 'missing': None }
+
+    else :
+        return None   # not a production designation
+
+    # A renewable resource that's flat zero means this sector can NEVER
+    # produce this commodity, no matter the workforce.
+    if resource is not None :
+        field, label = resource
+        if value( sect, field ) <= 0 :
+            return { 'commodity': commodity, 'predicted': 0,
+                     'ceiling': 0,
+                     'missing': ( "no %s here (%s=0) — will never produce "
+                                  "%s regardless of workforce"
+                                  % ( label, field, commodity ) ) }
+
+    # Actual work available for production this update: whatever is left
+    # over after the sector spends its share on building efficiency.
+    work_total = work_force( sect )
+    _eff, work_for_prod, _type = eff_work_new( sect, work_total )
+
+    predicted = min( work_for_prod * rate, ceiling )
+    if predicted < 0 :
+        predicted = 0
+
+    missing = None
+    if stock_short is not None :
+        _field, label, have, need_more = stock_short
+        if need_more > 0 and predicted >= ceiling - 0.5 :
+            # Workforce is not the bottleneck -- input stock/level is.
+            missing = ( "needs %d more %s to reach full production "
+                        "(have %s, workforce is sufficient)"
+                        % ( math.ceil( need_more ), label,
+                            ( "%.0f" % have ) if isinstance( have, float )
+                            else str( have ) ) )
+
+    return { 'commodity': commodity, 'predicted': int( round( predicted ) ),
+             'ceiling': int( round( ceiling ) ), 'missing': missing }
+
+
 def civ_needed_for_prod( sect ) :
     """ civ needed to produce as much as possible
 
@@ -615,24 +839,32 @@ def sectorPredictions(ldb):
 
     newcivs = civ_new(ldb)
     newuws = uw_new(ldb)
-    popstr = ""
-    if newcivs != civs:
-        popstr = "%d civs" % newcivs
-    if newuws != uws:
-        if popstr:
-            popstr = popstr + ", "
-        popstr = popstr + "%d uws" % newuws
+
+    # Separate growth (newX > current) from overcrowding reduction (newX < current)
+    grow_parts = []
+    shrink_parts = []
+    if newcivs > civs:
+        grow_parts.append("%d civs" % newcivs)
+    elif newcivs < civs:
+        shrink_parts.append("%d civs" % newcivs)
+    if newuws > uws:
+        grow_parts.append("%d uws" % newuws)
+    elif newuws < uws:
+        shrink_parts.append("%d uws" % newuws)
+
     food = food_needed_for_breed(ldb)
-    if food:
-        s = s + " Eats %d" % food
-        if popstr:
-            s = s + " becoming %s" % popstr
-        s = s + r".\n"
+    if food > 0:
+        s = s + " Eats %d food/update" % food
+        if grow_parts:
+            s = s + ", growing to %s" % ", ".join(grow_parts)
+        s = s + ".\n"
+        if shrink_parts:
+            s = s + " Overcrowded: will reduce to %s (max ~999/sector).\n" % ", ".join(shrink_parts)
         diff = food - ldb.get('food', 0)
         if diff > 0:
-            s = s + r" NEEDS %d MORE FOOD FOR FULL GROWTH!\n" % diff
-    elif popstr:
-        s = s + r" Expands to %s.\n" % popstr
+            s = s + " NEEDS %d MORE FOOD FOR FULL GROWTH!\n" % diff
+    elif grow_parts:
+        s = s + " Expands to %s.\n" % ", ".join(grow_parts)
 
     # New efficiency:
     sdes = ldb.get('sdes', '_')
@@ -644,11 +876,33 @@ def sectorPredictions(ldb):
         except KeyError:
             pass
         else:
-            s = s + r" Builds to a %d%% %s.\n" % (neweff, newdes)
+            s = s + " Builds to a %d%% %s.\n" % (neweff, newdes)
             civ_for_100_eff = civ_needed_for_eff( ldb, 100 ) - civs
             if civ_for_100_eff > 0 :
-               s = s + ( r" Needs %d more civs to become 100%%.\n"
+               s = s + ( " Needs %d more civs to become 100%%.\n"
                          % civ_for_100_eff )
+
+    # Production estimate: how much of its commodity this sector will
+    # actually turn out this update, and what (if anything) is holding
+    # it back besides workforce.
+    prod = production_prediction(ldb)
+    if prod is not None:
+        verb = "enlist" if prod['commodity'] == 'mil' else "produce"
+        s = s + ( " Will %s %d %s this update"
+                   % ( verb, prod['predicted'], prod['commodity'] ) )
+        if prod['missing'] and prod['ceiling'] > 0 and prod['predicted'] >= prod['ceiling']:
+            # Hit the ceiling, but the ceiling itself is stock-limited
+            # (see the "missing" line below for the true 999 max).
+            s = s + " (limited by stock on hand).\n"
+        elif prod['ceiling'] > 0 and prod['predicted'] >= prod['ceiling']:
+            s = s + " (maxed out).\n"
+        elif prod['ceiling'] > 0:
+            s = s + " (%d max possible right now).\n" % prod['ceiling']
+        else:
+            s = s + ".\n"
+        if prod['missing']:
+            s = s + " %s.\n" % ( prod['missing'][0].upper() + prod['missing'][1:] )
+
     # Extras
     estr = ""
     des = ldb.get('sdes', '')
@@ -673,15 +927,20 @@ def sectorPredictions(ldb):
         civ_limit = civs - civ_limit
         uw_limit = uws - uw_limit
 
-    if civ_limit > 0:
-        s = s + r" %d civs not working for production.\n" % civ_limit
-    elif civ_limit < 0:
-        s = s + r" %d civs needed for max production.\n" % -civ_limit
-    if uw_limit > 0:
-        s = s + r" %d uws not working for production.\n" % uw_limit
-    elif uw_limit < 0:
-        s = s + r" %d uws needed for max production.\n" % -uw_limit
+    # Only show workforce warnings for sectors that actually produce something.
+    # Sectors not in this set (bridges, highways, capitals, fortresses, etc.)
+    # have no production type and the "not working" message is meaningless.
+    productive_des = set('mguo jk%blpidtrae')
+    if newdes in productive_des:
+        if civ_limit > 0:
+            s = s + " %d civs not working for production.\n" % civ_limit
+        elif civ_limit < 0:
+            s = s + " %d civs needed for max production.\n" % -civ_limit
+        if uw_limit > 0:
+            s = s + " %d uws not working for production.\n" % uw_limit
+        elif uw_limit < 0:
+            s = s + " %d uws needed for max production.\n" % -uw_limit
 
     if s:
-        s = r"\nPredictions:\n" + s
+        s = "\nPredictions:\n" + s
     return s

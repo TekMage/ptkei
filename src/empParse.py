@@ -1748,6 +1748,7 @@ class ParseVersion(baseDisp):
         elif e5worldX is not None:
             checkUpdated('version', 'worldsize', (int(e5worldX), int(e5worldY)))
             checkUpdated('version', 'ETUSeconds', int(e5etu))
+            checkUpdated('version', 'updateETUs', int(e5etu))
 
 class ParseNation(baseDisp):
     """Parse nation command."""
