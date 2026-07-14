@@ -82,6 +82,17 @@ class ExplMobCost:
             result = empSector.mob_cost( sect )
         return result
 
+class PlaneMobCost:
+    """ Uniform cost for plane movement (recon/sweep/fly/bomb) --
+    planes overfly any sector, friendly, enemy or sea alike, so
+    every hex is equally "passable" and bestpath degenerates to a
+    plain shortest hex-count route. """
+    def __init__( self ) :
+        pass
+
+    def cost( self, coords ) :
+        return 1.0
+
 
 
 ##  Path is used in bestpath calculation to keep track of

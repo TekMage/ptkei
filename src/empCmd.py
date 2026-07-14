@@ -648,6 +648,8 @@ class CmdRefresh(baseCommand):
                     ('n', 'NUKES', 'ndump'),
                     ('o', 'LOST ITEMS', 'lost')]
 
+    persistent = False   # default; overridden by invoke() if syncFormat matches
+
     def invoke(self):
         match = self.syncFormat.match(self.commandMatch.group('command'))
         if not match:

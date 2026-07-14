@@ -576,7 +576,8 @@ class mainWin:
         self.ioq.registerCmds(OutWin.CmdWind, LoginWin.CmdLogin
                               , TeleWin.CmdWRead, MapWin.CmdMap
                               , OutWin.CmdCShow, CmdDisp, CmdSect
-                              , MapWin.CmdBestpath)
+                              , MapWin.CmdBestpath
+                              , MapWin.CmdRecon, MapWin.CmdSweep)
 
         # Hack! Start the queue checking timer.
         self.queueStatus.checkQueue()

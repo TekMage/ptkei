@@ -687,15 +687,36 @@ class CmdBestpath(empCmd.baseCommand):
 ###########################################################################
 ############################# Map major modes #############################
 
-class MoveMode:
-    def __init__(self, mapClass, commodity, source, quantity=None, dest=None):
+def inMajorMode(mapClass):
+    """HACK! True if the map is already in a major mode (e.g. an
+    existing WaypointMode instance).  Subclasses of WaypointMode must
+    call this themselves *before* WaypointMode.__init__ -- bailing out
+    partway through that __init__ would leave self.Area half-built."""
+    if mapClass.Map.master.grid_size()[1] > 2:
+        viewer.Root.bell()
+        return True
+    return False
+
+
+class WaypointMode:
+    """Base for map modes where the user right-clicks a sequence of
+    waypoints on the hex map, previewing/computing something from the
+    resulting route, and confirms (or cancels) via an Ok/Cancel pair.
+
+    Subclasses build their own controls into self.Area (added after
+    calling WaypointMode.__init__), then call self.startWaypoints() to
+    wire up the Ok/Cancel buttons, the right-click bindings, and seed
+    any initial waypoints. Subclasses must implement redraw() and
+    DoOk(); DelSpot/SetSpot call self.redraw() after mutating
+    self.sectors.
+
+    Subclasses are responsible for calling inMajorMode(mapClass)
+    themselves before calling WaypointMode.__init__.
+    """
+
+    def __init__(self, mapClass):
         self.map = mapClass
         self.Map = mapClass.Map
-
-        # HACK! Test if already in a major mode.
-        if self.Map.master.grid_size()[1] > 2:
-            viewer.Root.bell()
-            return
 
         # Set up the display area.
         self.Area = Tkinter.Frame(mapClass.Map.master, name="modeInfo")
@@ -704,16 +725,15 @@ class MoveMode:
         label = Tkinter.Label(self.Area, name="label", anchor='w',
                               justify='left', textvariable=self.lblVar)
         label.pack(anchor='w')
-        self.Quantity = Tkinter.StringVar()
-        self.Quantity.trace_add("write",
-                                (lambda var, o, mode, self=self:
-                                 self.redraw()))
-        entry = Tkinter.Entry(self.Area, name="quantity",
-                              textvariable=self.Quantity)
-        entry.pack(anchor='w')
-        entry.bind('<Key-Return>', self.DoOk)
-        entry.bind('<Key-Escape>', self.finish)
-        entry.focus()
+
+        self.sectors = []
+        self.pathList = []
+        self.pos = None
+
+    def startWaypoints(self, sources=()):
+        """Add the Ok/Cancel buttons, take over right-click on the map,
+        and seed the initial waypoints. Call after adding any
+        subclass-specific controls to self.Area."""
         self.okB = Tkinter.Button(self.Area, name="ok", text="Ok",
                                   command=self.DoOk)
         self.okB.pack(side='left', expand=1, fill='x')
@@ -731,20 +751,8 @@ class MoveMode:
             self.oldBindings.append((action, self.Map.bind(action)))
             self.Map.bind(action, command)
 
-        # Initialize variables
-        self.commodity = commodity
-        self.source = source
-        self.sectors = []
-        self.pathList = []
-        self.flags = 0
-
-        if quantity is not None:
-            self.Quantity.set(quantity)
-
-        self.lblVar.set("Right-click map to add/move waypoints. Double-right-click to remove.")
-        self.AddSpot(source)
-        if dest is not None:
-            self.AddSpot(dest)
+        for source in sources:
+            self.AddSpot(source)
 
         # Register automatic updating
         viewer.updateList.append(self)
@@ -758,14 +766,6 @@ class MoveMode:
             self.Map.tk.call("bind", self.Map, action, command)
         viewer.Prompt.focus()
         viewer.updateList.remove(self)
-
-    def DoOk(self, event=None):
-        scts = ""
-        for i in self.sectors:
-            scts = scts + (" %d,%d" % i)
-        viewer.ioq.Send("rdbPe;Mover %s %s%s;rdbe" % (
-            self.commodity, self.Quantity.get(), scts))
-        self.finish()
 
     def getSpot(self, coord):
         x, y = self.map.getCoord(coord)
@@ -836,6 +836,47 @@ class MoveMode:
                           loc[1]-self.start[1])
             self.redraw()
 
+
+class MoveMode(WaypointMode):
+    def __init__(self, mapClass, commodity, source, quantity=None, dest=None):
+        if inMajorMode(mapClass):
+            return
+        WaypointMode.__init__(self, mapClass)
+
+        self.Quantity = Tkinter.StringVar()
+        self.Quantity.trace_add("write",
+                                (lambda var, o, mode, self=self:
+                                 self.redraw()))
+        entry = Tkinter.Entry(self.Area, name="quantity",
+                              textvariable=self.Quantity)
+        entry.pack(anchor='w')
+        entry.bind('<Key-Return>', self.DoOk)
+        entry.bind('<Key-Escape>', self.finish)
+        entry.focus()
+
+        # Initialize variables
+        self.commodity = commodity
+        self.source = source
+        self.flags = 0
+
+        if quantity is not None:
+            self.Quantity.set(quantity)
+
+        self.lblVar.set("Right-click map to add/move waypoints. Double-right-click to remove.")
+
+        sources = [source]
+        if dest is not None:
+            sources.append(dest)
+        self.startWaypoints(sources)
+
+    def DoOk(self, event=None):
+        scts = ""
+        for i in self.sectors:
+            scts = scts + (" %d,%d" % i)
+        viewer.ioq.Send("rdbPe;Mover %s %s%s;rdbe" % (
+            self.commodity, self.Quantity.get(), scts))
+        self.finish()
+
     def redraw(self, total=1):
         if not total and 'SECTOR' not in empDb.updateDB:
             # Nothing changed.
@@ -861,8 +902,8 @@ class MoveMode:
             last = sectors[-1]
             msg = "Move %d %s: (%d,%d has %s)  (%d,%d has %s)\n" % (
                 quantity, self.commodity,
-                first[0], first[1], sDB[first].get(self.commodity, "??"),
-                last[0], last[1], sDB[last].get(self.commodity, "??"))
+                first[0], first[1], sDB.get(first, {}).get(self.commodity, "??"),
+                last[0], last[1], sDB.get(last, {}).get(self.commodity, "??"))
 
         reverse = quantity < 0
         if reverse:
@@ -887,8 +928,10 @@ class MoveMode:
                 newmob = "??"
 ##  		return
             else:
-                # Calculate new mobility.
-                db = sDB[last]
+                # Calculate new mobility.  Sectors the client has no
+                # cached data for (never dumped/explored) fall back to
+                # an empty dict so this doesn't crash on unknown terrain.
+                db = sDB.get(last, {})
                 newmob = int(math.floor(
                     (db.get('mob', 0)
                      - empSector.move_weight(db, self.commodity)
@@ -915,3 +958,180 @@ class MoveMode:
 ##  	apply(self.map.drawPath, tuple(sectorList), {"color":color})
         msg = msg + "%d,%d " % sectors[-1]
         self.lblVar.set(msg)
+
+
+class PlaneRouteMode(WaypointMode):
+    """Right-click a sequence of waypoints on the map for a recon/sweep
+    flight.  Between each consecutive pair, the shortest plane-flyable
+    hex route is computed (planes overfly any sector, so this ignores
+    terrain/ownership -- see empPath.PlaneMobCost) and its direction
+    characters are concatenated into a single path string, since the
+    server's 'recon'/'sweep' commands take one combined <path> argument
+    rather than a list of waypoints.  Confirming sends one recon/sweep
+    command built from the first waypoint (the assembly point) and
+    that concatenated path.
+    """
+
+    def __init__(self, mapClass, mission, spySpec="", escortSpec="none",
+                 source=None):
+        if inMajorMode(mapClass):
+            return
+        WaypointMode.__init__(self, mapClass)
+
+        self.mission = mission
+        self.fullPath = ""
+
+        self.SpySpec = Tkinter.StringVar(value=spySpec)
+        self.EscortSpec = Tkinter.StringVar(value=escortSpec)
+        for label, var, name in (
+            ("Spy planes:", self.SpySpec, "spyspec"),
+            ("Escort planes:", self.EscortSpec, "escortspec")):
+            row = Tkinter.Frame(self.Area, name=name+"row")
+            row.pack(anchor='w', fill='x')
+            Tkinter.Label(row, name="lbl", text=label, width=14,
+                          anchor='w').pack(side='left')
+            entry = Tkinter.Entry(row, name=name, textvariable=var)
+            entry.pack(side='left', fill='x', expand=1)
+            entry.bind('<Key-Return>', self.DoOk)
+            entry.bind('<Key-Escape>', self.finish)
+
+        self.lblVar.set("Right-click map to add waypoints for the flight "
+                         "path. Double-right-click to remove.")
+
+        sources = [source] if source is not None else []
+        self.startWaypoints(sources)
+
+    def CreateSpot(self, event):
+        """Right-click to add a waypoint.
+
+        WaypointMode.CreateSpot treats clicking on *any* hex already in
+        self.sectors as "grab that pin to drag it" -- fine for Move
+        routes, which never revisit a sector, but wrong here: recon and
+        sweep routes routinely end by looping back to the airfield they
+        launched from, and re-clicking that hex needs to add a landing
+        waypoint there, not re-select waypoint 0.  So only treat a
+        click as "grab" when it's on the most recently placed waypoint
+        (the natural click-then-drag-to-adjust gesture); a click on any
+        *earlier* waypoint's hex always appends a new stop instead.
+        """
+        loc = (self.map.cursor[0], self.map.cursor[2])
+        if self.sectors and loc == self.sectors[-1]:
+            self.pos = len(self.sectors) - 1
+        elif loc in self.sectors:
+            self.pos = len(self.sectors)
+            self.AddSpot(loc, self.pos)
+        else:
+            for i in range(len(self.pathList)):
+                if loc in self.pathList[i]:
+                    self.pos = i+1
+                    break
+            else:
+                self.pos = len(self.sectors)
+            self.AddSpot(loc, self.pos)
+        self.start = self.map.getCoord(loc)
+        self.spot = self.getSpot(loc)
+
+    def SetSpot(self, event):
+        """Drop a dragged waypoint.
+
+        WaypointMode.SetSpot deletes the waypoint being placed if it
+        lands on a coordinate some other waypoint already occupies --
+        for Move that collapses an accidental duplicate stop, but for
+        us a duplicate is the whole point (a loop back to an earlier
+        hex), so every revisit would immediately delete itself right
+        back out.  Just move it; never auto-delete on overlap.
+        """
+        if self.pos is None:
+            return
+        coord = (self.map.cursor[0], self.map.cursor[2])
+        self.sectors[self.pos] = coord
+        loc = self.map.getCoord(coord)
+        self.Map.move(self.spot, loc[0]-self.start[0], loc[1]-self.start[1])
+        self.redraw()
+
+    def DoOk(self, event=None):
+        if len(self.sectors) < 2 or not self.fullPath:
+            viewer.Root.bell()
+            return
+        ap = self.sectors[0]
+        cmd = "%s %s %s %d,%d %s" % (
+            self.mission,
+            self.SpySpec.get() or "none",
+            self.EscortSpec.get() or "none",
+            ap[0], ap[1],
+            self.fullPath)
+        # Refresh the plane dump before and after -- recon/sweep moves
+        # planes and changes their efficiency.
+        viewer.ioq.Send("rdbPp;%s;rdbp" % cmd)
+        self.finish()
+
+    def redraw(self, total=1):
+        if not total and 'SECTOR' not in empDb.updateDB:
+            # Nothing changed.
+            return
+
+        # Remove any existing path.
+        self.map.drawPath()
+        self.fullPath = ""
+
+        sectors = self.sectors
+        if len(sectors) < 2:
+            self.lblVar.set("Right-click map to add waypoints for the "
+                             "flight path. Double-right-click to remove.")
+            return
+
+        broken = False
+        newPathList = []
+        for i in range(1, len(sectors)):
+            last = sectors[i-1]
+            path = empPath.best_path(last, sectors[i], empPath.PlaneMobCost())
+            color = "green"
+
+            newPathList.append([last])
+            if path is None:
+                # No path between the two waypoints (shouldn't happen --
+                # PlaneMobCost never marks a sector unreachable -- but
+                # guard against it same as MoveMode does).
+                color = "red"
+                broken = True
+                newPathList[-1].append(sectors[i])
+            else:
+                self.fullPath = self.fullPath + path.directions
+                start = last
+                for d in path.directions:
+                    start = empDb.directionToSector(start, d)
+                    newPathList[-1].append(start)
+
+            self.map.drawPath(*tuple(newPathList[-1]), **{"fill":color})
+
+        self.pathList = newPathList
+        if broken:
+            self.fullPath = ""
+            self.lblVar.set("No flyable path between some waypoints.\n")
+        else:
+            self.lblVar.set("%s: %d hexes -- path '%s'\n" % (
+                self.mission, len(self.fullPath), self.fullPath))
+
+
+class CmdRecon(empCmd.baseCommand):
+    description = "Interactively plot a recon flight path on the map."
+
+    defaultBinding = (('Recon', 5),)
+
+    def invoke(self):
+        args = (self.commandMatch.group('args') or "").split()
+        spy = args[0] if len(args) > 0 else ""
+        escort = args[1] if len(args) > 1 else "none"
+        PlaneRouteMode(viewer.map, "recon", spy, escort)
+
+
+class CmdSweep(CmdRecon):
+    description = "Interactively plot a sweep flight path on the map."
+
+    defaultBinding = (('Sweep', 5),)
+
+    def invoke(self):
+        args = (self.commandMatch.group('args') or "").split()
+        spy = args[0] if len(args) > 0 else ""
+        escort = args[1] if len(args) > 1 else "none"
+        PlaneRouteMode(viewer.map, "sweep", spy, escort)
