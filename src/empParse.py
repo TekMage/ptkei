@@ -2133,8 +2133,25 @@ class ParseShow(baseDisp):
     def Begin(self,cmd):
         self.out.Begin(cmd)
         self.what = ''
+    @staticmethod
+    def rebuildSectorNames():
+        """Rebuild the name lookup and every regex that embeds sector names,
+        so they stay in step with sectorDesignationConvert."""
+        global sectorNameConvert, s_sectorName, look_info
+        sectorNameConvert = {v: k for k, v in sectorDesignationConvert.items()}
+        # Create a regular expression that accepts full sector names.
+        s_sectorName = (r"(?P<sectorName>"+
+                        '|'.join(map(re.escape, sectorDesignationConvert.values()))+")")
+        ParseUnits.s_shipOrSector = ("(?:"+s_shipIdent+"|"
+              +s_sectorName+" "+s_eff+" efficient"+ParseUnits.s_sectorStats+")")
+        ParseUnits.view_info = re.compile(r"^(?:\[(?P<viewStats>.*?)\] )?"+s_shipIdent+" @ "
+                   +s_sector+" "+s_eff+" "+s_sectorName+"$")
+        ParseAttack.attackInfo = re.compile("^"+s_sector
+                    +" is a "+s_eff+" "+s_counName+" "+s_sectorName
+                    +r" with approximately "+ParseAttack.s_mil+r" military\.$")
+        look_info = re.compile(r"^(?:Your|"+s_counIdent+") "+ParseUnits.s_shipOrSector
+                               +" @ "+s_sector+"$")
     def data(self,msg):
-        global sectorDesignationConvert, sectorNameConvert, s_sectorName, look_info
         self.out.data(msg)
         if 'sector type                 $   lcm  hcm     $      $' in msg:
             self.what = 'sebu'
@@ -2169,8 +2186,10 @@ class ParseShow(baseDisp):
             if len(msg) < 2 or msg[0] == ' ':
                 return
             des = msg[0]
-            paren_start = msg.find('(')
-            paren_end = msg.find(')')
+            # Search past the designation: the radar installation's
+            # designation is ')' itself, which find(')') would hit first.
+            paren_start = msg.find('(', 1)
+            paren_end = msg.find(')', paren_start + 1) if paren_start >= 0 else -1
             if paren_start >= 0 and paren_end > paren_start:
                 name = msg[paren_start+1:paren_end].strip()
                 nums = msg[paren_end+1:].split()
@@ -2184,9 +2203,7 @@ class ParseShow(baseDisp):
                 'pack_bar': 1, 'pack_other': 1, 'maxpop': maxpop}
             if des not in sectorDesignationConvert or sectorDesignationConvert[des] != name:
                 sectorDesignationConvert[des] = name
-                sectorNameConvert = {v: k for k, v in sectorDesignationConvert.items()}
-                s_sectorName = (r"(?P<sectorName>"+
-                                '|'.join(sectorDesignationConvert.values())+")")
+                self.rebuildSectorNames()
             return
         if self.what == 'e5build':
             # "-           100   0      0   Land"
@@ -2266,19 +2283,7 @@ class ParseShow(baseDisp):
             if type not in sectorDesignationConvert \
                or sectorDesignationConvert[type] != name :
                 sectorDesignationConvert[type] = name
-                sectorNameConvert = {v: k for k, v in sectorDesignationConvert.items()}
-                # Create a regular expression that accepts full sector names.
-                s_sectorName = (r"(?P<sectorName>"+
-                                '|'.join(sectorDesignationConvert.values())+")")
-                ParseUnits.s_shipOrSector = ("(?:"+s_shipIdent+"|"
-                      +s_sectorName+" "+s_eff+" efficient"+ParseUnits.s_sectorStats+")")
-                ParseUnits.view_info = re.compile(r"^(?:\[(?P<viewStats>.*?)\] )?"+s_shipIdent+" @ "
-                           +s_sector+" "+s_eff+" "+s_sectorName+"$")
-                ParseAttack.attackInfo = re.compile("^"+s_sector
-                            +" is a "+s_eff+" "+s_counName+" "+s_sectorName
-                            +r" with approximately "+ParseAttack.s_mil+r" military\.$")
-                look_info = re.compile(r"^(?:Your|"+s_counIdent+") "+ParseUnits.s_shipOrSector
-                                       +" @ "+s_sector+"$")
+                self.rebuildSectorNames()
             return
         if self.what == 'seca':
             if len(msg) < 2 or msg[0] == ' ' or msg[1] != ' ':
