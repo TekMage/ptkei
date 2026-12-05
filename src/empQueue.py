@@ -151,14 +151,18 @@ C_PROMPT = "6"
 C_ABORT	 = "7"
 C_REDIR	 = "8"
 C_PIPE	 = "9"
-C_CMDERR = "10"
-C_BADCMD = "11"
+C_CMDERR = "a"
+C_BADCMD = "b"
 C_EXECUTE= "c"
 C_FLASH	 = "d"
 C_INFORM = "e"
 C_LAST	 = "e"
 
 C_ASYNCS = (C_INFORM, C_FLASH)
+
+# Protocol ids are base 36 ("a" = 10, "b" = 11).  Empire 5 servers before
+# 2026-12-05 wrote the error ids in decimal; accept both.
+C_ERRORS = (C_CMDERR, C_BADCMD, "10", "11")
 
 # Queue flags
 QU_BURST = 0
@@ -766,7 +770,7 @@ class AsyncHandler:
         elif proto in (C_INIT, C_CMDOK):
             if msg:
                 viewer.flash(msg)
-        elif proto in (C_CMDERR, C_BADCMD):
+        elif proto in C_ERRORS:
             viewer.Error('PTkEI: %s' % (msg,))
         elif proto == C_PROMPT:
             pass  # stray prompt — ignore
@@ -828,7 +832,7 @@ class NormalHandler:
         proto = line[:sp] if sp >= 0 else line.rstrip('\n')
         msg = line[sp+1:].rstrip('\n') if sp >= 0 else ""
 
-        if proto in (C_CMDERR, C_BADCMD):
+        if proto in C_ERRORS:
             # Server rejected the command — display as error output.
             self.out.data(msg)
             return
