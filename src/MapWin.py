@@ -319,6 +319,11 @@ class mapSubWin:
                         hexName = "nomobSector"
                     else:
                         hexName = "ownedSector"
+                # A stopped sector (stop command, or just conquered)
+                # sits out the next update: show it in red until the
+                # update starts it again.
+                if j.get('off'):
+                    hexName = "stoppedSector"
                 if oldown is not None and oldown != own:
                     oldownName="oldownerEnemy"
             elif own is not None and (own == CN_ENEMY or own > 0):

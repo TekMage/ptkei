@@ -149,6 +149,12 @@ Ptkei*Map.sectors.industrialSector_fill		:	Tan
 Ptkei*Map.sectors.industrialSector_outline	:	black
 Ptkei*Map.sectors.industrialSectorText_fill	:	black
 
+!! Stopped sectors (stop command, or just conquered): no production or
+!! efficiency at the next update.  Overrides the designation colors.
+Ptkei*Map.sectors.stoppedSector_fill		:	red
+Ptkei*Map.sectors.stoppedSector_outline		:	black
+Ptkei*Map.sectors.stoppedSectorText_fill	:	white
+
 !! Ulf Larsson's preferred settings
 !!
 !! (You will need to comment out my settings above (Map and Sector items) 

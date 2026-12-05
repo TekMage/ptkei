@@ -1358,6 +1358,33 @@ class ParseCapital(baseDisp):
                 loc = tuple(map(int, mm.group('sector2X', 'sector2Y')))
             checkUpdated('nation', 'capital', loc)
 
+class ParseStartStop(baseDisp):
+    """Parse output from the stop and start commands.
+
+    Notes each sector's new stop flag at once, so the map can show it
+    without waiting for the next dump."""
+    attach = (('stop', 4), ('start', 4))
+    altersDB = ""
+    # "    2,0    c  100%  will not produce or gain efficiency."
+    # Deities get an owner column first.  Unit rows start with a number
+    # and a unit type, so they don't match.
+    sectorLine = re.compile(r"^\s*(?:\d+\s+)?"+s_sector
+                            +r" \S.\s*\d+%\s+will (?P<what>not produce|be updated)")
+    def Begin(self, cmd):
+        self.out.Begin(cmd)
+        self.changes = []
+    def data(self, msg):
+        self.out.data(msg)
+        mm = self.sectorLine.match(msg)
+        if mm:
+            x, y = map(int, mm.group('sectorX', 'sectorY'))
+            self.changes.append({'x': x, 'y': y,
+                                 'off': int(mm.group('what') == 'not produce')})
+    def End(self, cmd):
+        self.out.End(cmd)
+        if self.changes:
+            empDb.megaDB['SECTOR'].updates(self.changes)
+
 class ParseReport(baseDisp):
     """Parse output from report command."""
     attach = (('report', -4),)
@@ -2400,6 +2427,7 @@ def initialize():
         ParseSpy, ParseAttack, ParseUnits, ParseSpyPlane, ParseReport,
         ParseRelations, ParseCoastWatch, ParseBuild, ParseSimpleTime,
         ParseSate, ParseFire, ParseShow, ParseBudget, ParseSkyWatch,
+        ParseStartStop,
         ):
         for binding in cls.attach:
             StandardParsers.append(binding + (cls,))
