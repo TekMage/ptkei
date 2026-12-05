@@ -390,7 +390,11 @@ class mapSubWin:
 #	    print "Dealing with " + dbname +":",
             db = megaDB.get(dbname, {})
             self.Map.delete(tagName)
-            for i in db.getSec(('x', 'y')).values():
+            for loc, i in db.getSec(('x', 'y')).items():
+                if None in loc:
+                    # Known only by number (e.g. a ship reported sunk
+                    # before we ever saw it): nowhere to draw it.
+                    continue
                 nu={}
                 allUnits=list(i.values())
                 if allUnits:

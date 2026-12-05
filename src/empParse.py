@@ -2001,8 +2001,11 @@ class ParseFire(baseDisp):
         mm = self.line.match(msg)
         if mm:
             id = int(mm.group('shipId'))
-            empDb.megaDB['SHIPS'].updates([
-                {'id': id, 'owner': CN_UNOWNED}])
+            # Only a ship we already track needs marking; recording one we
+            # never saw would leave a ship with no position in the DB.
+            if (id,) in empDb.megaDB['SHIPS'].primary:
+                empDb.megaDB['SHIPS'].updates([
+                    {'id': id, 'owner': CN_UNOWNED}])
 
 class ParseBudget(baseDisp):
     """Parse budget command."""
