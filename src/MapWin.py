@@ -326,7 +326,10 @@ class mapSubWin:
                     hexName = "stoppedSector"
                 if oldown is not None and oldown != own:
                     oldownName="oldownerEnemy"
-            elif own is not None and (own == CN_ENEMY or own > 0):
+            # A country name ptkei hasn't matched to an id yet is
+            # stored as the name itself: draw it as an enemy.
+            elif own is not None and (own == CN_ENEMY or isinstance(own, str)
+                                      or own > 0):
                 hexName = "enemySector"
                 if oldown is not None and oldown != own:
                         if oldown == CN_OWNED:

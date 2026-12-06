@@ -1153,10 +1153,16 @@ class ParseAttack(baseDisp):
         if mm:
             x, y, eff, mil = map(int,
                                  mm.group('sectorX', 'sectorY', 'eff', 'mil'))
+            name = mm.group('counName')
+            if name == "unowned":
+                # Empire5 says "unowned" where 4.4.1 names the deity.
+                owner = CN_UNOWNED
+            else:
+                owner = empDb.megaDB['countries'].resolveName(
+                    name, 'SECTOR', (x, y))
             empDb.megaDB['SECTOR'].updates([{
                 'x': x, 'y': y,
-                'owner':empDb.megaDB['countries'].resolveName(
-                    mm.group('counName'), 'SECTOR', (x, y)),
+                'owner':owner,
                 'des':sectorNameConvert[mm.group('sectorName')],
                 'eff': eff, 'mil': mil}])
             return
