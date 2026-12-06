@@ -563,6 +563,10 @@ class cenWin:
             self.List.delete()
             list = []
             for i, j in DB.items():
+                if j.get('x') is None or j.get('y') is None:
+                    # Known only by number (e.g. a ship reported sunk
+                    # before we ever saw it): no position to list.
+                    continue
                 if self.sect:
                     x = j['x']; y = j['y']
                     if (x < self.sect[0] or x > self.sect[1]
@@ -577,7 +581,7 @@ class cenWin:
                     addi = "owner:%-3s" % (j.get('owner'),)
                 list.append(
                     ("%-3s@ %-8s type: %-3s%10s" %
-                     (j['id'], ("%s,%s" % (j['x'], j['y'])),j['type'], addi),
+                     (j['id'], ("%s,%s" % (j['x'], j['y'])), j.get('type', '?'), addi),
                      j['id']))
             list.sort(key=functools.cmp_to_key(compare_tuples))
             for i in list:
